@@ -1,0 +1,272 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Infraestrutura estatica S3 + CloudFront (OAC) + IAM OIDC para deploy automatizado
+  do site-acordai via GitHub Actions, otimizada para custo minimo / Always Free.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: davigomesflorencio/site-acordai
+    Description: Repositorio GitHub no formato owner/repo autorizado a fazer deploy via OIDC.
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  GitHubBranch:
+    Type: String
+    Default: main
+    Description: Branch autorizada a assumir a role de deploy no GitHub Actions.
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >-
+      Defina como "false" se a conta AWS ja possuir um Identity Provider OIDC
+      para https://token.actions.githubusercontent.com.
+  CloudFrontPriceClass:
+    Type: String
+    Default: PriceClass_All
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: >-
+      PriceClass_All inclui PoPs na America do Sul (Brasil) e continua coberto
+      pelo Always Free de 1 TB/mes do CloudFront.
+
+Conditions:
+  ShouldCreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, "true"]
+
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Armazena os arquivos estaticos gerados em dist/ do site-acordai com acesso privado apenas via CloudFront OAC.
+        must: Manter PublicAccessBlock totalmente ativo, criptografia AES256, versionamento e DeletionPolicy Retain.
+        mutability: immutable
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldNoncurrentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  SiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Permite que apenas a distribuicao CloudFront leia objetos do bucket S3 privado usando SigV4.
+        must: Manter SigningBehavior always e SigningProtocol sigv4.
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-oac"
+        Description: !Sub "OAC para o bucket S3 de ${AWS::StackName}"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Reescreve rotas limpas (/privacy-policy e rotas SPA sem extensao) para os respectivos index.html sem custo adicional dentro dos 2M/mes gratuitos.
+        must: Preservar arquivos estaticos com extensao (.js, .css, .webp, .woff2) sem reescrita.
+    Properties:
+      Name: !Sub "${AWS::StackName}-spa-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Reescreve /privacy-policy e rotas SPA sem extensao para index.html
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+
+          if (uri === "/privacy-policy" || uri === "/privacy-policy/") {
+            request.uri = "/privacy-policy/index.html";
+            return request;
+          }
+
+          if (uri.endsWith("/")) {
+            request.uri += "index.html";
+            return request;
+          }
+
+          if (!uri.includes(".")) {
+            request.uri = "/index.html";
+          }
+
+          return request;
+        }
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Entrega o site-acordai com HTTPS gratuito (dominio *.cloudfront.net), HTTP/2+3, cache global e cabecalhos de seguranca.
+        must: Manter ViewerProtocolPolicy redirect-to-https e SecurityHeadersPolicy ativa.
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "Distribuicao CloudFront para ${AWS::StackName}"
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: !Ref CloudFrontPriceClass
+        Origins:
+          - Id: S3SiteOrigin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: S3SiteOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          # Managed-CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # Managed-SecurityHeadersPolicy
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRewriteFunction.FunctionARN
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 404
+            ResponsePagePath: /404.html
+            ErrorCachingMinTTL: 60
+          - ErrorCode: 404
+            ResponseCode: 404
+            ResponsePagePath: /404.html
+            ErrorCachingMinTTL: 60
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Restringe leitura do bucket exclusivamente a esta distribuicao CloudFront (protecao confused-deputy via aws:SourceArn) e bloqueia trafego sem HTTPS.
+        must: Manter condicao aws:SourceArn e DenyInsecureTransport via aws:SecureTransport.
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontServicePrincipalReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt SiteBucket.Arn
+              - !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateOidcProvider
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Habilita autenticacao sem chaves estaticas entre GitHub Actions e AWS via OIDC.
+        must: Restringir ClientIdList a sts.amazonaws.com.
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Role de menor privilegio assumida apenas pelo workflow da branch configurada no repositorio GitHub para sincronizar o S3 e invalidar o CloudFront.
+        must: Manter sub restrito a repo:<GitHubRepo>:ref:refs/heads/<GitHubBranch> e permissoes restritas apenas ao bucket e a distribuicao desta stack.
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-github-deploy-role"
+      Description: !Sub "Role OIDC do GitHub Actions para deploy de ${GitHubRepo}"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsOidc
+            Effect: Allow
+            Principal:
+              Federated: !If
+                - ShouldCreateOidcProvider
+                - !GetAtt GitHubOidcProvider.Arn
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
+      Policies:
+        - PolicyName: StaticSiteDeployPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListSiteBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt SiteBucket.Arn
+              - Sid: SyncSiteBucketObjects
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:GetObject
+                Resource: !Sub "${SiteBucket.Arn}/*"
+              - Sid: InvalidateCloudFrontCache
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}"
+
+Outputs:
+  SiteUrl:
+    Description: URL HTTPS publica do site no CloudFront
+    Value: !Sub "https://${SiteDistribution.DomainName}"
+  BucketName:
+    Description: Nome do bucket S3 (configure na variable AWS_S3_BUCKET do GitHub)
+    Value: !Ref SiteBucket
+  CloudFrontDistributionId:
+    Description: ID da distribuicao CloudFront (configure na variable AWS_CLOUDFRONT_DISTRIBUTION_ID do GitHub)
+    Value: !Ref SiteDistribution
+  GitHubDeployRoleArn:
+    Description: ARN da IAM Role OIDC (configure na variable AWS_DEPLOY_ROLE_ARN do GitHub)
+    Value: !GetAtt GitHubDeployRole.Arn
