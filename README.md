@@ -44,7 +44,7 @@ Landing page oficial do aplicativo **Acordaí**, despertador nativo para relógi
 
 ## 🏃 Como executar
 
-Requisitos: **Node.js 20+** e npm.
+Requisitos: **Node.js 22.22+** (ou **24+**) e npm.
 
 ```bash
 git clone https://github.com/davigomesflorencio/site-acordai.git
