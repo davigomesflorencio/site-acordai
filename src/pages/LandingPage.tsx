@@ -38,6 +38,13 @@ export function LandingPage() {
   const totalScreens = screens.length;
 
   useEffect(() => {
+    if (window.location.hash) {
+      const target = document.getElementById(window.location.hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: "instant" });
+        return;
+      }
+    }
     window.scrollTo(0, 0);
   }, []);
 
