@@ -41,17 +41,83 @@ Conditions:
   ShouldCreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, "true"]
 
 Resources:
+  SiteLogsBucket:
+    Type: AWS::S3::Bucket # NOSONAR - bucket de destino dos logs (evita recursao infinita de logs)
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Armazena logs de acesso do S3 e do CloudFront com expiracao automatica em 30 dias para manter custo proximo de zero.
+        must: Manter PublicAccessBlock totalmente ativo, criptografia AES256, OwnershipControls BucketOwnerPreferred e expiracao de 30 dias.
+        mutability: immutable
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-logs-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerPreferred
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAccessLogsAfter30Days
+            Status: Enabled
+            ExpirationInDays: 30
+
+  SiteLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Permite entrega de Server Access Logs do SiteBucket com protecao confused-deputy e bloqueia conexoes sem HTTPS.
+        must: Manter condicoes aws:SourceArn, aws:SourceAccount e DenyInsecureTransport.
+    Properties:
+      Bucket: !Ref SiteLogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowS3ServerAccessLogging
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${SiteLogsBucket.Arn}/s3-access-logs/*"
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:s3:::${AWS::StackName}-${AWS::AccountId}-${AWS::Region}"
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt SiteLogsBucket.Arn
+              - !Sub "${SiteLogsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
   SiteBucket:
     Type: AWS::S3::Bucket
+    DependsOn: SiteLogsBucketPolicy
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Metadata:
       com.aws.cloudformation.Context:
         why: Armazena os arquivos estaticos gerados em dist/ do site-acordai com acesso privado apenas via CloudFront OAC.
-        must: Manter PublicAccessBlock totalmente ativo, criptografia AES256, versionamento e DeletionPolicy Retain.
+        must: Manter PublicAccessBlock totalmente ativo, criptografia AES256, versionamento, LoggingConfiguration e DeletionPolicy Retain.
         mutability: immutable
     Properties:
       BucketName: !Sub "${AWS::StackName}-${AWS::AccountId}-${AWS::Region}"
+      LoggingConfiguration:
+        DestinationBucketName: !Ref SiteLogsBucket
+        LogFilePrefix: s3-access-logs/
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -132,6 +198,10 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: !Ref CloudFrontPriceClass
+        Logging:
+          Bucket: !GetAtt SiteLogsBucket.DomainName
+          IncludeCookies: false
+          Prefix: cloudfront-logs/
         Origins:
           - Id: S3SiteOrigin
             DomainName: !GetAtt SiteBucket.RegionalDomainName
