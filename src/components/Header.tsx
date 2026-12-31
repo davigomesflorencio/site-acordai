@@ -56,10 +56,9 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-3">
-          <div
-            role="group"
+          <fieldset
             aria-label="Language"
-            className="inline-flex items-center rounded-full border border-white/15 bg-white/5 p-0.5 text-xs font-semibold"
+            className="m-0 inline-flex items-center rounded-full border border-white/15 bg-white/5 p-0.5 text-xs font-semibold"
           >
             <button
               type="button"
@@ -83,7 +82,7 @@ export function Header() {
             >
               EN
             </button>
-          </div>
+          </fieldset>
 
           <PlayStoreButton
             label={content.nav.download}

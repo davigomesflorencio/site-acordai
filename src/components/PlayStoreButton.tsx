@@ -10,7 +10,7 @@ export function PlayStoreButton({
   label,
   size = "md",
   className = "",
-}: PlayStoreButtonProps) {
+}: Readonly<PlayStoreButtonProps>) {
   const sizeClasses = {
     sm: "px-4 py-2 text-sm gap-2",
     md: "px-6 py-3 text-sm sm:text-base gap-2.5",
