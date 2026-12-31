@@ -17,6 +17,12 @@ Parameters:
     Type: String
     Default: main
     Description: Branch autorizada a assumir a role de deploy no GitHub Actions.
+  GitHubOidcSubject:
+    Type: String
+    Default: "repo:davigomesflorencio@20430111/site-acordai@1518934688:ref:refs/heads/main"
+    Description: >-
+      Claim sub exata enviada pelo GitHub OIDC (inclui IDs imutaveis do owner e repo
+      quando o formato de subject imutavel do GitHub Actions esta ativo).
   CreateGitHubOidcProvider:
     Type: String
     Default: "true"
@@ -303,7 +309,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
+                token.actions.githubusercontent.com:sub:
+                  - !Ref GitHubOidcSubject
+                  - !Sub "repo:${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
       Policies:
         - PolicyName: StaticSiteDeployPolicy
           PolicyDocument:

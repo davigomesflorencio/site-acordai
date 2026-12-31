@@ -286,17 +286,19 @@ export function LandingPage() {
 
       {/* Lightbox Modal */}
       {activeScreen && selectedIndex !== null && (
-        <div
-          role="dialog"
+        <dialog
+          open
           aria-modal="true"
           aria-label={activeScreen.title}
-          onClick={() => setSelectedIndex(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex w-full max-w-md flex-col items-center rounded-3xl border border-white/15 bg-[#071e1a] p-6 sm:p-8 text-center shadow-2xl"
-          >
+          <button
+            type="button"
+            aria-label="Close modal backdrop"
+            onClick={() => setSelectedIndex(null)}
+            className="fixed inset-0 bg-black/85 backdrop-blur-sm cursor-default"
+          />
+          <div className="relative z-10 flex w-full max-w-md flex-col items-center rounded-3xl border border-white/15 bg-[#071e1a] p-6 sm:p-8 text-center shadow-2xl">
             <button
               type="button"
               onClick={() => setSelectedIndex(null)}
@@ -349,7 +351,7 @@ export function LandingPage() {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

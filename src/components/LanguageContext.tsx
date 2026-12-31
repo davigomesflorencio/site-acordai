@@ -1,7 +1,9 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -24,22 +26,25 @@ function getInitialLanguage(): Language {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Language>(getInitialLanguage);
+export function LanguageProvider({ children }: Readonly<{ children: ReactNode }>) {
+  const [lang, setLang] = useState<Language>(getInitialLanguage);
 
-  const setLang = (next: Language) => {
-    setLangState(next);
+  const updateLang = useCallback((next: Language) => {
+    setLang(next);
     window.localStorage.setItem(STORAGE_KEY, next);
-  };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang === "en" ? "en" : "pt-BR";
   }, [lang]);
 
+  const value = useMemo(
+    () => ({ lang, setLang: updateLang, content: contentByLang[lang] }),
+    [lang, updateLang]
+  );
+
   return (
-    <LanguageContext.Provider
-      value={{ lang, setLang, content: contentByLang[lang] }}
-    >
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );
