@@ -11,6 +11,16 @@ Landing page oficial do aplicativo **Acordaí**, despertador nativo para relógi
 
 ---
 
+## 📸 Prints
+
+| Hero & Apresentação | Recursos do App |
+|---|---|
+| ![Hero da landing page do Acordaí](assets/print-home.webp) | ![Grade de recursos do Acordaí](assets/print-features.webp) |
+| **Galeria de Telas Wear OS** | **Política de Privacidade** |
+| ![Galeria de telas do Acordaí no relógio](assets/print-screens.webp) | ![Página de Política de Privacidade do Acordaí](assets/print-privacy.webp) |
+
+---
+
 ## ✨ Recursos da Landing Page
 
 - **Apresentação do app** com identidade visual inspirada no Acordaí (verde-petróleo, menta e creme) e fonte **Cal Sans**.
@@ -72,6 +82,7 @@ npm run dev
 ```
 ├── .github/workflows/
 │   └── pr-checks.yml            # CI em PRs: lint, testes, build e check-build
+├── assets/                      # Prints do site exibidos neste README
 ├── public/
 │   ├── fonts/calsans.woff2      # Fonte Cal Sans
 │   ├── icon.webp                # Ícone do app / favicon
